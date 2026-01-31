@@ -5,14 +5,24 @@ Isolates FastMCP-specific code to ease version migration from v2 to v3
 This adapter pattern allows seamless migration when FastMCP 3.0 is released
 without requiring changes to tool definitions or business logic.
 """
+import os
 from typing import Callable, Any, Dict, List, Optional
 from abc import ABC, abstractmethod
+
+# Feature flag for version override (supports gradual rollout)
+FASTMCP_FORCE_VERSION = os.getenv("FASTMCP_FORCE_VERSION")  # "2" or "3"
 
 # Version check for future migration preparation
 try:
     from fastmcp import __version__ as fastmcp_version
     FASTMCP_MAJOR_VERSION = int(fastmcp_version.split('.')[0])
-    print(f"✓ FastMCP v{fastmcp_version} detected")
+
+    # Allow override via environment variable
+    if FASTMCP_FORCE_VERSION:
+        FASTMCP_MAJOR_VERSION = int(FASTMCP_FORCE_VERSION)
+        print(f"⚠ FastMCP version forced to v{FASTMCP_MAJOR_VERSION} via FASTMCP_FORCE_VERSION")
+    else:
+        print(f"✓ FastMCP v{fastmcp_version} detected")
 except Exception as e:
     FASTMCP_MAJOR_VERSION = 2
     fastmcp_version = "2.x.x (assumed)"
@@ -24,31 +34,48 @@ class MCPServerAdapter(ABC):
     Abstract adapter for MCP server operations.
     Concrete implementations handle version-specific logic.
     """
-    
+
     @abstractmethod
     def create_server(self, name: str) -> Any:
         """Create MCP server instance"""
         pass
-    
+
     @abstractmethod
     def register_tool(self, func: Callable, **kwargs) -> None:
         """Register a tool with the MCP server"""
         pass
-    
+
     @abstractmethod
     def get_tool_definition(self, tool_name: str) -> Optional[Dict]:
         """Get tool definition/signature"""
         pass
-    
+
     @abstractmethod
     def run_server(self, **kwargs) -> None:
         """Start the MCP server"""
         pass
-    
+
     @abstractmethod
     def list_tools(self) -> List[Dict]:
         """List all registered tools"""
         pass
+
+    # v3-specific methods with default no-op implementations for v2 compatibility
+    def enable_tools(self, tool_names: List[str]) -> None:
+        """Enable specific tools (v3 visibility system)"""
+        pass  # No-op for v2 adapter
+
+    def disable_tools(self, tool_names: List[str]) -> None:
+        """Disable specific tools (v3 visibility system)"""
+        pass  # No-op for v2 adapter
+
+    def enable_by_tags(self, tags: set, only: bool = False) -> None:
+        """Enable tools by tag (v3 visibility system)"""
+        pass  # No-op for v2 adapter
+
+    def disable_by_tags(self, tags: set) -> None:
+        """Disable tools by tag (v3 visibility system)"""
+        pass  # No-op for v2 adapter
 
 
 class FastMCPv2Adapter(MCPServerAdapter):
@@ -67,17 +94,29 @@ class FastMCPv2Adapter(MCPServerAdapter):
         return self._server
     
     def register_tool(self, func: Callable, **kwargs) -> None:
-        """Register a tool using v2.x decorator pattern"""
+        """
+        Register a tool using v2.x decorator pattern
+
+        Note: v2 doesn't use tags/version for visibility control, but we store
+        them in the registry for consistency and future v3 compatibility.
+        """
         if self._server:
-            # Store tool metadata
             tool_name = func.__name__
+
+            # Extract metadata (even though v2 doesn't use it for visibility)
+            tags = kwargs.get('tags', set())
+            version = kwargs.get('version')
+
+            # Store tool metadata
             self._tools_registry[tool_name] = {
                 'name': tool_name,
                 'description': func.__doc__ or '',
-                'function': func
+                'function': func,
+                'tags': tags,
+                'version': version
             }
-            
-            # Use v2.x tool decorator
+
+            # Use v2.x tool decorator (ignores tags/version)
             decorated_func = self._server.tool()(func)
             print(f"  ✓ Tool registered: {tool_name}")
     
@@ -87,13 +126,21 @@ class FastMCPv2Adapter(MCPServerAdapter):
     
     def list_tools(self) -> List[Dict]:
         """List all registered tools (lightweight catalog)"""
-        return [
-            {
+        result = []
+        for tool in self._tools_registry.values():
+            # Extract first non-empty line from docstring for description
+            desc = tool['description'] or ''
+            first_line = ''
+            for line in desc.split('\n'):
+                stripped = line.strip()
+                if stripped:
+                    first_line = stripped
+                    break
+            result.append({
                 'name': tool['name'],
-                'description': tool['description'].split('\n')[0] if tool['description'] else ''
-            }
-            for tool in self._tools_registry.values()
-        ]
+                'description': first_line
+            })
+        return result
     
     def run_server(self, **kwargs) -> None:
         """Start the FastMCP v2 server"""
@@ -104,35 +151,167 @@ class FastMCPv2Adapter(MCPServerAdapter):
 
 class FastMCPv3Adapter(MCPServerAdapter):
     """
-    FastMCP 3.x implementation (placeholder for future migration)
-    Update this when v3 API is finalized
+    FastMCP 3.x implementation
+    Handles v3 API changes while maintaining compatible interface
+
+    Key v3 changes:
+    - Decorators now return callable functions (not wrapper objects)
+    - State methods require async/await
+    - Visibility controlled via enable()/disable() methods
+    - Server creation uses explicit name= parameter
     """
-    
+
     def __init__(self):
-        raise NotImplementedError(
-            "FastMCP 3.0 adapter not yet implemented. "
-            "Please use FastMCP 2.x (fastmcp>=2.11.0,<3.0.0)"
-        )
-    
+        from fastmcp import FastMCP
+        self.FastMCP = FastMCP
+        self._server = None
+        self._tools_registry = {}  # Track registered tools
+        print("✓ FastMCPv3Adapter initialized")
+
     def create_server(self, name: str) -> Any:
-        """Will be implemented based on v3 API"""
-        pass
-    
+        """
+        Create FastMCP 3.x server instance
+        v3: name parameter is now explicit keyword argument
+        """
+        # v3: name parameter should be explicit
+        self._server = self.FastMCP(name=name)
+        print(f"✓ FastMCP v3 server '{name}' created")
+        return self._server
+
     def register_tool(self, func: Callable, **kwargs) -> None:
-        """Will be implemented based on v3 API"""
-        pass
-    
+        """
+        Register a tool using v3.x decorator pattern
+
+        v3 Changes:
+        - Decorators now return callable functions (not wrapper objects)
+        - Support for version, timeout, auth, tags parameters
+        """
+        if self._server:
+            tool_name = func.__name__
+
+            # Extract v3-specific parameters
+            version = kwargs.get('version')
+            timeout = kwargs.get('timeout')
+            auth = kwargs.get('auth')
+            tags = kwargs.get('tags', set())
+
+            # Store tool metadata
+            self._tools_registry[tool_name] = {
+                'name': tool_name,
+                'description': func.__doc__ or '',
+                'function': func,
+                'version': version,
+                'tags': tags
+            }
+
+            # Build decorator kwargs for v3
+            decorator_kwargs = {}
+            if version:
+                decorator_kwargs['version'] = version
+            if timeout:
+                decorator_kwargs['timeout'] = timeout
+            if auth:
+                decorator_kwargs['auth'] = auth
+            if tags:
+                decorator_kwargs['tags'] = tags
+
+            # Apply v3 decorator (returns function, not component object)
+            decorated_func = self._server.tool(**decorator_kwargs)(func)
+
+            # v3: decorated_func is now directly callable for testing
+            # Store reference for potential unit testing
+            self._tools_registry[tool_name]['decorated_function'] = decorated_func
+
+            print(f"  ✓ Tool registered: {tool_name}")
+
     def get_tool_definition(self, tool_name: str) -> Optional[Dict]:
-        """Will be implemented based on v3 API"""
-        pass
-    
+        """Get tool definition from v3 registry"""
+        return self._tools_registry.get(tool_name)
+
     def list_tools(self) -> List[Dict]:
-        """Will be implemented based on v3 API"""
-        pass
-    
+        """
+        List all registered tools (lightweight catalog)
+        v3: Uses get_tools() which returns list instead of dict
+        """
+        def extract_first_line(desc: str) -> str:
+            """Extract first non-empty line from docstring"""
+            for line in (desc or '').split('\n'):
+                stripped = line.strip()
+                if stripped:
+                    return stripped
+            return ''
+
+        if self._server:
+            # v3: get_tools() returns list of tool objects
+            try:
+                tools = self._server.get_tools()
+                return [
+                    {
+                        'name': tool.name,
+                        'description': extract_first_line(tool.description)
+                    }
+                    for tool in tools
+                ]
+            except Exception as e:
+                print(f"⚠ Error listing tools from v3 server: {e}")
+                # Fallback to internal registry
+                return [
+                    {
+                        'name': tool['name'],
+                        'description': extract_first_line(tool['description'])
+                    }
+                    for tool in self._tools_registry.values()
+                ]
+        return []
+
     def run_server(self, **kwargs) -> None:
-        """Will be implemented based on v3 API"""
-        pass
+        """
+        Start the FastMCP v3 server
+        v3: Supports reload parameter for hot-reload
+        """
+        if self._server:
+            print(f"✓ Starting FastMCP v3 server with {len(self._tools_registry)} tools...")
+            # v3: reload parameter enables hot-reload during development
+            self._server.run(**kwargs)
+
+    def enable_tools(self, tool_names: List[str]) -> None:
+        """
+        v3: Enable specific tools (new visibility system)
+        Replaces deprecated enabled=True parameter
+        """
+        if self._server:
+            # v3: Use keys parameter with tool: prefix
+            keys = {f"tool:{name}" for name in tool_names}
+            self._server.enable(keys=keys)
+            print(f"✓ Enabled tools: {', '.join(tool_names)}")
+
+    def disable_tools(self, tool_names: List[str]) -> None:
+        """
+        v3: Disable specific tools (new visibility system)
+        Replaces deprecated enabled=False parameter
+        """
+        if self._server:
+            # v3: Use keys parameter with tool: prefix
+            keys = {f"tool:{name}" for name in tool_names}
+            self._server.disable(keys=keys)
+            print(f"✓ Disabled tools: {', '.join(tool_names)}")
+
+    def enable_by_tags(self, tags: set, only: bool = False) -> None:
+        """
+        v3: Enable tools by tag filter
+        If only=True, creates allowlist (only tagged tools visible)
+        """
+        if self._server:
+            self._server.enable(tags=tags, only=only)
+            print(f"✓ Enabled tools with tags: {tags} (only={only})")
+
+    def disable_by_tags(self, tags: set) -> None:
+        """
+        v3: Disable tools by tag filter (blocklist)
+        """
+        if self._server:
+            self._server.disable(tags=tags)
+            print(f"✓ Disabled tools with tags: {tags}")
 
 
 def get_mcp_adapter() -> MCPServerAdapter:

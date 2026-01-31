@@ -52,7 +52,48 @@ pytest --cov=src --cov=app
 
 # Run specific test file
 pytest tests/mcp/test_specific.py
+
+# Validate Phase 2 migration (FastMCP v3 compatibility)
+./scripts/validate_phase2.sh
 ```
+
+### FastMCP v3 Migration
+
+The project has been upgraded to support FastMCP v3 with full backward compatibility:
+
+```bash
+# Check current FastMCP status
+python scripts/check_fastmcp_compatibility.py
+
+# Deployment commands (staged rollout)
+./scripts/deploy_v3.sh prepare     # Install v3
+./scripts/deploy_v3.sh deploy-v2   # Deploy with v2 forced (safe)
+./scripts/deploy_v3.sh switch-v3   # Switch to v3 features
+./scripts/deploy_v3.sh rollback    # Emergency rollback
+./scripts/deploy_v3.sh status      # Check deployment status
+
+# Monitor deployment health
+./scripts/monitor_deployment.sh -i 30 -d 3600  # Check every 30s for 1 hour
+```
+
+**Version Control:**
+```bash
+# Force v2 adapter (even with v3 installed)
+FASTMCP_FORCE_VERSION=2 python app/main.py
+
+# Force v3 adapter
+FASTMCP_FORCE_VERSION=3 python app/main.py
+
+# Auto-detect (default)
+python app/main.py
+```
+
+**Migration Documentation:**
+- `FASTMCP_MIGRATION_PLAN.md` - Complete migration plan
+- `MIGRATION_QUICK_START.md` - Quick reference
+- `PHASE1_COMPLETION_REPORT.md` - Phase 1 results
+- `PHASE2_COMPLETION_REPORT.md` - Phase 2 results
+- `CODEBASE_AUDIT_REPORT.md` - Codebase analysis
 
 ### Environment Configuration
 
@@ -181,12 +222,27 @@ FastAPI Router (app/main.py)
 
 The MCP server provides aerospace monitoring tools (`src/mcp_server/server.py`):
 
-1. **analyze_fuel_consumption** - Fuel analysis with anomaly detection
-2. **detect_pressure_anomaly** - Cabin pressure monitoring and alerts
-3. **predict_trajectory** - Aircraft path prediction with weather factors
-4. **get_aircraft_status** - Multi-system health aggregation
+1. **analyze_fuel_consumption** (v1.0.0)
+   - Fuel analysis with anomaly detection
+   - Tags: `aerospace`, `monitoring`, `fuel`, `safety-critical`, `analysis`
+   - Category: Safety Systems
 
-Each tool has comprehensive docstrings that serve as the tool description in MCP context.
+2. **detect_pressure_anomaly** (v1.0.0)
+   - Cabin pressure monitoring and alerts
+   - Tags: `aerospace`, `monitoring`, `pressure`, `safety-critical`, `detection`
+   - Category: Safety Systems
+
+3. **predict_trajectory** (v1.0.0)
+   - Aircraft path prediction with weather factors
+   - Tags: `aerospace`, `prediction`, `navigation`, `trajectory`
+   - Category: Navigation Systems
+
+4. **get_aircraft_status** (v1.0.0)
+   - Multi-system health aggregation
+   - Tags: `aerospace`, `monitoring`, `diagnostics`, `status`
+   - Category: Diagnostics
+
+Each tool has comprehensive docstrings that serve as the tool description in MCP context. All tools are tagged and versioned for FastMCP v3 features while remaining v2 compatible.
 
 ### Rate Limiting Strategy
 
@@ -211,9 +267,22 @@ Rate limit info is returned in all responses via `rate_limit` field.
 
 ### Environment Variables
 
-The application uses two sets of credentials:
-- **OpenSky OAuth2** (`OPENSKY_CLIENT_ID`, `OPENSKY_CLIENT_SECRET`) - Required for 10x rate limits
-- If OAuth2 not configured, falls back to anonymous mode with reduced limits
+The application uses the following environment variables:
+
+**OpenSky API:**
+- `OPENSKY_CLIENT_ID` - OAuth2 client ID (required for 10x rate limits)
+- `OPENSKY_CLIENT_SECRET` - OAuth2 client secret
+- If not configured, falls back to anonymous mode with reduced limits
+
+**FastMCP Version Control:**
+- `FASTMCP_FORCE_VERSION` - Force specific adapter version ("2" or "3")
+  - Set to "2" for v2 behavior (safe rollback)
+  - Set to "3" for v3 features
+  - Omit to auto-detect installed version
+
+**Server Configuration:**
+- `HOST` - Server host (default: 0.0.0.0)
+- `PORT` - Server port (default: 8000)
 
 ### Python Path Considerations
 
@@ -295,8 +364,40 @@ All MCP and session endpoints require `X-Session-ID` header for authentication.
 ### Adding New MCP Tools
 
 1. Define tool function in `src/mcp_server/server.py` with comprehensive docstring
-2. Register tool with adapter: `mcp_adapter.register_tool(your_function)`
+2. Register tool with adapter using v3-ready pattern:
+
+```python
+mcp_adapter.register_tool(
+    your_function,
+    tags={'aerospace', 'your-category', 'your-tags'},
+    version='1.0.0'
+)
+```
+
 3. Tool automatically appears in catalog and can be injected via conversation analysis
+
+**Tool Organization (v3 Features):**
+- **Tags**: Use for visibility control and categorization
+  - `aerospace` - All aerospace tools
+  - `monitoring` - Real-time monitoring
+  - `safety-critical` - Critical safety systems
+  - `prediction` - Predictive analysis
+  - Custom tags for your domain
+- **Versioning**: Semantic versioning (major.minor.patch)
+- **Categories**: Group tools logically
+
+**Visibility Control (v3 only):**
+```python
+# Show only safety-critical tools
+adapter.enable_by_tags({'safety-critical'}, only=True)
+
+# Hide diagnostic tools
+adapter.disable_by_tags({'diagnostics'})
+
+# Specific tool control
+adapter.disable_tools(['tool_name'])
+adapter.enable_tools(['tool_name'])
+```
 
 ### Adding New Skills
 

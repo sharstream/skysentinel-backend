@@ -4,6 +4,30 @@ FastMCP server with lazy tool loading and progressive disclosure
 
 Uses adapter pattern for version-agnostic FastMCP integration,
 allowing seamless migration from v2 to v3 when released.
+
+Tool Organization:
+-----------------
+All tools are tagged for v3 visibility control and categorized for discovery:
+
+Tags:
+  - aerospace: All aerospace-related tools
+  - monitoring: Real-time system monitoring tools
+  - prediction: Predictive analysis tools
+  - safety-critical: Tools critical for flight safety
+  - diagnostics: System diagnostic tools
+  - analysis: Data analysis tools
+  - detection: Anomaly detection tools
+  - navigation: Navigation and trajectory tools
+
+Categories:
+  - Safety Systems: Critical flight safety monitoring
+  - Navigation Systems: Flight path and trajectory
+  - Diagnostics: Multi-system health checks
+
+Versioning Strategy:
+  - All tools start at v1.0.0
+  - Semantic versioning for API changes
+  - Multiple versions can coexist in v3
 """
 from typing import Dict, Any, List
 from .mcp_adapter import get_mcp_adapter
@@ -32,9 +56,12 @@ async def analyze_fuel_consumption(
     weather_conditions: Dict[str, Any] = None
 ) -> Dict[str, Any]:
     """
-    Analyzes fuel consumption patterns and predicts remaining flight time.
-    Detects anomalies and recommends corrective actions.
-    
+    Analyze fuel consumption patterns, predict flight endurance, and detect anomalies.
+
+    Calculates burn rate, compares against expected consumption, and identifies
+    deviations exceeding 15%. Provides real-time recommendations for fuel-critical
+    situations including emergency procedures when fuel drops below safe thresholds.
+
     Args:
         flight_id: Unique flight identifier
         current_fuel_level: Current fuel in kg or gallons
@@ -44,9 +71,13 @@ async def analyze_fuel_consumption(
         current_altitude: Current flight altitude (feet)
         airspeed: Current airspeed (knots)
         weather_conditions: Optional weather data (wind, temperature)
-    
+
     Returns:
         Analysis with fuel status, predicted endurance, and recommendations
+
+    Tags: aerospace, monitoring, fuel, safety-critical, analysis
+    Version: 1.0.0
+    Category: Safety Systems
     """
     fuel_percentage = (current_fuel_level / fuel_capacity) * 100
     burn_rate = current_fuel_level / distance_traveled if distance_traveled > 0 else 0
@@ -100,17 +131,24 @@ async def detect_pressure_anomaly(
     external_pressure: float = None
 ) -> Dict[str, Any]:
     """
-    Detects cabin pressure system anomalies and suggests corrective actions.
-    Monitors for rapid depressurization and slow leaks.
-    
+    Detect cabin pressure anomalies, rapid depressurization, and system failures.
+
+    Monitors cabin pressure against altitude requirements, identifies rapid
+    depressurization (>2 PSI/min) and slow leaks, and provides emergency
+    procedures including oxygen deployment triggers and descent recommendations.
+
     Args:
         cabin_pressure: Current cabin pressure in PSI
         current_altitude: Aircraft altitude in feet
         rate_of_change: Pressure change rate in PSI/minute
         external_pressure: Optional external atmospheric pressure
-    
+
     Returns:
         Pressure analysis with status and recommended actions
+
+    Tags: aerospace, monitoring, pressure, safety-critical, detection
+    Version: 1.0.0
+    Category: Safety Systems
     """
     # Expected cabin pressure at altitude (simplified model)
     # Typical cruise: 8,000 ft cabin altitude = 11.3 PSI at 35,000 ft actual
@@ -173,18 +211,26 @@ async def predict_trajectory(
     flight_plan: List[Dict[str, float]] = None
 ) -> Dict[str, Any]:
     """
-    Predicts aircraft trajectory considering performance data and weather.
-    Calculates estimated time of arrival and potential conflicts.
-    
+    Predict aircraft trajectory with weather impact, ETAs, and conflict detection.
+
+    Calculates predicted flight path using great circle routes, wind correction,
+    climb/descent profiles, and turn physics. Identifies potential conflicts with
+    traffic, airspace restrictions, and terrain. Provides waypoint ETAs with
+    accuracy ratings based on forecast confidence.
+
     Args:
         current_position: {'lat': float, 'lon': float, 'altitude': float}
         velocity: {'groundspeed': float, 'vertical_rate': float}
         heading: True heading in degrees
         weather_conditions: Wind speed, direction, temperature
         flight_plan: List of waypoints [{'lat': float, 'lon': float}, ...]
-    
+
     Returns:
         Trajectory prediction with waypoints and timing
+
+    Tags: aerospace, prediction, navigation, trajectory
+    Version: 1.0.0
+    Category: Navigation Systems
     """
     import math
     
@@ -262,15 +308,23 @@ async def get_aircraft_status(
     systems_data: Dict[str, Any]
 ) -> Dict[str, Any]:
     """
-    Comprehensive aircraft systems status check.
-    Aggregates data from multiple systems and identifies issues.
-    
+    Comprehensive multi-system health check with integrated diagnostics.
+
+    Aggregates telemetry from fuel, pressure, electrical, hydraulic, and flight
+    control systems. Correlates data across subsystems to identify root causes,
+    cascade failures, and environmental factors. Provides severity-rated alerts
+    (CRITICAL/URGENT/ADVISORY) with recommended corrective actions.
+
     Args:
         flight_id: Unique flight identifier
         systems_data: Dictionary containing various system readings
-    
+
     Returns:
         Overall status with system health indicators
+
+    Tags: aerospace, monitoring, diagnostics, status
+    Version: 1.0.0
+    Category: Diagnostics
     """
     systems_health = {}
     overall_status = "NORMAL"
@@ -323,10 +377,31 @@ async def get_aircraft_status(
 
 # Register tools with MCP adapter
 # Tools are defined but only signatures are sent to context initially
-mcp_adapter.register_tool(analyze_fuel_consumption)
-mcp_adapter.register_tool(detect_pressure_anomaly)
-mcp_adapter.register_tool(predict_trajectory)
-mcp_adapter.register_tool(get_aircraft_status)
+# Tags and versioning support v3 features while remaining v2-compatible
+
+mcp_adapter.register_tool(
+    analyze_fuel_consumption,
+    tags={'aerospace', 'monitoring', 'fuel', 'safety-critical', 'analysis'},
+    version='1.0.0'
+)
+
+mcp_adapter.register_tool(
+    detect_pressure_anomaly,
+    tags={'aerospace', 'monitoring', 'pressure', 'safety-critical', 'detection'},
+    version='1.0.0'
+)
+
+mcp_adapter.register_tool(
+    predict_trajectory,
+    tags={'aerospace', 'prediction', 'navigation', 'trajectory'},
+    version='1.0.0'
+)
+
+mcp_adapter.register_tool(
+    get_aircraft_status,
+    tags={'aerospace', 'monitoring', 'diagnostics', 'status'},
+    version='1.0.0'
+)
 
 print(f"✓ MCP server initialized with {len(mcp_adapter.list_tools())} tools")
 
