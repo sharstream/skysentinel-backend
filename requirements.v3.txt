@@ -1,0 +1,41 @@
+# SkySentinel Backend - FastMCP v3 Ready
+# Production requirements with FastMCP 3.0 support
+# ================================================
+
+# Core API Framework
+fastapi>=0.115.0
+uvicorn==0.34.0
+python-opensky
+pydantic>=2.11.7,<3.0.0
+python-dotenv>=1.0.0,<2.0.0
+httpx==0.28.1
+
+# FastMCP v3 for AI Agent Integration
+# ────────────────────────────────────
+# Upgraded from v2 to v3 with full backward compatibility
+# Use FASTMCP_FORCE_VERSION=2 to rollback to v2 behavior if needed
+fastmcp>=3.0.0,<4.0.0
+mcp>=1.12.0,<2.0.0
+
+# Additional dependencies for AI agent ecosystem
+websockets>=13.0
+redis>=5.0.0  # For production session storage
+
+# ================================================
+# DEPLOYMENT NOTES:
+# ================================================
+#
+# STAGED ROLLOUT STRATEGY:
+# 1. Deploy with v2 forced:     FASTMCP_FORCE_VERSION=2 python app/main.py
+# 2. Monitor for 24-48 hours
+# 3. Switch to v3:              FASTMCP_FORCE_VERSION=3 python app/main.py
+# 4. Monitor for 1 week
+# 5. Remove feature flag
+#
+# ROLLBACK PROCEDURE:
+# If issues arise: FASTMCP_FORCE_VERSION=2 python app/main.py
+# Emergency rollback: pip install 'fastmcp>=2.11.0,<3.0.0'
+#
+# VALIDATION:
+# python scripts/check_fastmcp_compatibility.py
+# ./scripts/validate_phase2.sh
