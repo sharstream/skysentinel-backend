@@ -155,8 +155,13 @@ async def execute_tool(
             )
         
         # Execute tool
+        # Note: All tools now have an optional 'ctx: Context' parameter for FastMCP v3
+        # The frontend doesn't send this parameter, so we explicitly pass ctx=None
         tool_function = tool_def['function']
-        result = await tool_function(**request.params)
+        
+        # Merge request params with ctx=None to satisfy the function signature
+        params_with_ctx = {**request.params, 'ctx': None}
+        result = await tool_function(**params_with_ctx)
         
         return {
             "status": "success",

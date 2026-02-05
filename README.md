@@ -423,7 +423,7 @@ docker build -t skysentinel-backend .
 
 ### Run
 ```bash
-docker run -p 8000:8000 -e OPENSKY_CLIENT_ID=your_id -e OPENSKY_CLIENT_SECRET=your_secret skysentinel-backend
+docker run -p 8000:8000 -e OPENSKY_CLIENT_ID=$OPENSKY_CLIENT_ID -e OPENSKY_CLIENT_SECRET=$OPENSKY_CLIENT_SECRET skysentinel-backend
 ```
 
 ---

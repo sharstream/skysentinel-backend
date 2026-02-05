@@ -76,6 +76,9 @@ class MCPServerAdapter(ABC):
     def disable_by_tags(self, tags: set) -> None:
         """Disable tools by tag (v3 visibility system)"""
         pass  # No-op for v2 adapter
+    def add_provider(self, provider: Any) -> None:
+        """Add a provider to the MCP server (v3 specific)"""
+        pass  # No-op for v2 adapter
 
 
 class FastMCPv2Adapter(MCPServerAdapter):
@@ -147,6 +150,13 @@ class FastMCPv2Adapter(MCPServerAdapter):
         if self._server:
             print(f"✓ Starting FastMCP v2 server with {len(self._tools_registry)} tools...")
             self._server.run(**kwargs)
+    def add_provider(self, provider: Any) -> None:
+        """
+        FastMCP v2 doesn't have a formal provider system like v3,
+        but we can check if it has a way to register resources or similar.
+        For now, this is a no-op to maintain compatibility.
+        """
+        print(f"⚠ FastMCP v2 does not supported providers. Provider {type(provider).__name__} ignored.")
 
 
 class FastMCPv3Adapter(MCPServerAdapter):
@@ -241,27 +251,36 @@ class FastMCPv3Adapter(MCPServerAdapter):
                     return stripped
             return ''
 
+        # v3: Prefer internal registry for synchronous tool listing
+        # This avoids async/await issues with server.list_tools() in sync contexts
+        if self._tools_registry:
+            return [
+                {
+                    'name': tool['name'],
+                    'description': extract_first_line(tool['description'])
+                }
+                for tool in self._tools_registry.values()
+            ]
+            
+        # Fallback to server if registry is empty
         if self._server:
-            # v3: get_tools() returns list of tool objects
             try:
-                tools = self._server.get_tools()
-                return [
-                    {
-                        'name': tool.name,
-                        'description': extract_first_line(tool.description)
-                    }
-                    for tool in tools
-                ]
+                # Note: list_tools() might be async in some FastMCP v3 versions
+                import inspect
+                tools_result = self._server.list_tools()
+                
+                # If we're lucky it's a list (some v3 betas), if not it's handled by registry above
+                if not inspect.iscoroutine(tools_result):
+                    return [
+                        {
+                            'name': tool.name,
+                            'description': extract_first_line(tool.description or tool.docstring)
+                        }
+                        for tool in tools_result
+                    ]
             except Exception as e:
-                print(f"⚠ Error listing tools from v3 server: {e}")
-                # Fallback to internal registry
-                return [
-                    {
-                        'name': tool['name'],
-                        'description': extract_first_line(tool['description'])
-                    }
-                    for tool in self._tools_registry.values()
-                ]
+                pass
+        
         return []
 
     def run_server(self, **kwargs) -> None:
@@ -312,6 +331,17 @@ class FastMCPv3Adapter(MCPServerAdapter):
         if self._server:
             self._server.disable(tags=tags)
             print(f"✓ Disabled tools with tags: {tags}")
+    def add_provider(self, provider: Any) -> None:
+        """
+        v3: Add a provider to the server.
+        Supports SkillsDirectoryProvider and others.
+        """
+        if self._server:
+            try:
+                self._server.add_provider(provider)
+                print(f"✓ Added provider: {type(provider).__name__}")
+            except Exception as e:
+                print(f"❌ Error adding provider {type(provider).__name__}: {e}")
 
 
 def get_mcp_adapter() -> MCPServerAdapter:
