@@ -1,12 +1,12 @@
 fastapi>=0.115.0
-uvicorn==0.34.0
+uvicorn>=0.35.0
 python-opensky
 pydantic>=2.11.7,<3.0.0
 python-dotenv>=1.0.0,<2.0.0
 httpx==0.28.1
 
 # FastMCP for AI Agent Integration (pinned to v2.x for stability)
-fastmcp>=2.11.0,<3.0.0
+fastmcp==3.0.0b2
 mcp>=1.12.0,<2.0.0
 
 # Additional dependencies for AI agent ecosystem

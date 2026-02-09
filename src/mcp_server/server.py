@@ -29,12 +29,20 @@ Versioning Strategy:
   - Semantic versioning for API changes
   - Multiple versions can coexist in v3
 """
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Annotated, Optional
+from fastmcp import Context
 from .mcp_adapter import get_mcp_adapter
+from src.skills.registry import SkillRegistry
 
 # Use adapter instead of direct FastMCP import for version flexibility
 mcp_adapter = get_mcp_adapter()
 mcp = mcp_adapter.create_server("aerospace-control-mcp")
+
+# Initialize Skill Registry and add SkillsProvider (FastMCP v3)
+skill_registry = SkillRegistry()
+skills_provider = skill_registry.get_skills_provider()
+if skills_provider:
+    mcp_adapter.add_provider(skills_provider)
 
 # Progressive tool disclosure registry
 # Tracks which tools are actively being used in each session
@@ -46,39 +54,37 @@ _active_tools: Dict[str, bool] = {}
 # ============================================================================
 
 async def analyze_fuel_consumption(
-    flight_id: str,
-    current_fuel_level: float,
-    fuel_capacity: float,
-    distance_traveled: float,
-    distance_remaining: float,
-    current_altitude: int,
-    airspeed: float,
-    weather_conditions: Dict[str, Any] = None
+    flight_id: Annotated[str, "The unique icao24 address of the aircraft"],
+    current_fuel_level: Annotated[float, "Current fuel level in kg/gallons"],
+    fuel_capacity: Annotated[float, "Maximum fuel capacity"],
+    distance_traveled: Annotated[float, "Distance covered in this flight"],
+    distance_remaining: Annotated[float, "Distance to destination"],
+    current_altitude: Annotated[int, "Current altitude in feet"],
+    airspeed: Annotated[float, "Current airspeed in knots"],
+    weather_conditions: Annotated[Optional[Dict[str, Any]], "Optional weather context"] = None,
+    ctx: Annotated[Optional[Context], "MCP context for logging and progress"] = None
 ) -> Dict[str, Any]:
     """
-    Analyze fuel consumption patterns, predict flight endurance, and detect anomalies.
-
-    Calculates burn rate, compares against expected consumption, and identifies
-    deviations exceeding 15%. Provides real-time recommendations for fuel-critical
-    situations including emergency procedures when fuel drops below safe thresholds.
-
+    Analyzes current fuel consumption and identifies potential fuel leaks
+    or efficiency issues. Provides range estimates and endurance data.
+    
     Args:
-        flight_id: Unique flight identifier
-        current_fuel_level: Current fuel in kg or gallons
-        fuel_capacity: Maximum fuel capacity
-        distance_traveled: Distance covered so far (km or nm)
-        distance_remaining: Remaining distance to destination
-        current_altitude: Current flight altitude (feet)
-        airspeed: Current airspeed (knots)
-        weather_conditions: Optional weather data (wind, temperature)
-
-    Returns:
-        Analysis with fuel status, predicted endurance, and recommendations
+        flight_id: ICAO24 address
+        current_fuel_level: Current fuel level
+        fuel_capacity: Fuel capacity
+        distance_traveled: Distance covered
+        distance_remaining: Distance remaining
+        current_altitude: Altitude (ft)
+        airspeed: Speed (kts)
+        weather_conditions: Weather data (optional)
+        ctx: FastMCP context
 
     Tags: aerospace, monitoring, fuel, safety-critical, analysis
     Version: 1.0.0
     Category: Safety Systems
     """
+    if ctx:
+        await ctx.info(f"Analyzing fuel for {flight_id} at {current_altitude}ft")
     fuel_percentage = (current_fuel_level / fuel_capacity) * 100
     burn_rate = current_fuel_level / distance_traveled if distance_traveled > 0 else 0
     predicted_range = current_fuel_level / burn_rate if burn_rate > 0 else 0
@@ -125,31 +131,31 @@ async def analyze_fuel_consumption(
 
 
 async def detect_pressure_anomaly(
-    cabin_pressure: float,
-    current_altitude: int,
-    rate_of_change: float,
-    external_pressure: float = None
+    flight_id: Annotated[str, "The unique icao24 address of the aircraft"],
+    cabin_pressure: Annotated[float, "Current cabin pressure in PSI"],
+    current_altitude: Annotated[int, "Current barometric altitude in feet"],
+    rate_of_change: Annotated[float, "Rate of pressure change in PSI/min"],
+    external_pressure: Annotated[Optional[float], "Optional external ambient pressure"] = None,
+    ctx: Annotated[Optional[Context], "MCP context for logging and progress"] = None
 ) -> Dict[str, Any]:
     """
-    Detect cabin pressure anomalies, rapid depressurization, and system failures.
-
-    Monitors cabin pressure against altitude requirements, identifies rapid
-    depressurization (>2 PSI/min) and slow leaks, and provides emergency
-    procedures including oxygen deployment triggers and descent recommendations.
-
+    Analyzes cabin pressure data to detect potential depressurization events
+    or sensor malfunctions.
+    
     Args:
-        cabin_pressure: Current cabin pressure in PSI
-        current_altitude: Aircraft altitude in feet
-        rate_of_change: Pressure change rate in PSI/minute
-        external_pressure: Optional external atmospheric pressure
-
-    Returns:
-        Pressure analysis with status and recommended actions
+        flight_id: ICAO24 address
+        cabin_pressure: Current pressure (PSI)
+        current_altitude: Barometric altitude (ft)
+        rate_of_change: Pressure change rate (PSI/min)
+        external_pressure: Ambient pressure (optional)
+        ctx: FastMCP context for logging
 
     Tags: aerospace, monitoring, pressure, safety-critical, detection
     Version: 1.0.0
     Category: Safety Systems
     """
+    if ctx:
+        await ctx.info(f"Analyzing pressure for {flight_id} at {current_altitude}ft")
     # Expected cabin pressure at altitude (simplified model)
     # Typical cruise: 8,000 ft cabin altitude = 11.3 PSI at 35,000 ft actual
     expected_cabin_pressure = 14.7 if current_altitude < 8000 else 11.3
@@ -191,6 +197,7 @@ async def detect_pressure_anomaly(
         recommendations.append("Verify outflow valve operation")
     
     return {
+        "flight_id": flight_id,
         "status": status,
         "severity": severity,
         "cabin_pressure_psi": round(cabin_pressure, 2),
@@ -204,34 +211,30 @@ async def detect_pressure_anomaly(
 
 
 async def predict_trajectory(
-    current_position: Dict[str, float],
-    velocity: Dict[str, float],
-    heading: float,
-    weather_conditions: Dict[str, Any] = None,
-    flight_plan: List[Dict[str, float]] = None
+    current_position: Annotated[Dict[str, float], "Aircraft current position {'lat', 'lon', 'altitude'}"],
+    velocity: Annotated[Dict[str, float], "Aircraft velocity {'groundspeed', 'vertical_rate'}"],
+    heading: Annotated[float, "Aircraft current heading in degrees"],
+    weather_conditions: Annotated[Optional[Dict[str, Any]], "Optional weather data"] = None,
+    flight_plan: Annotated[Optional[List[Dict[str, float]]], "Optional list of waypoints"] = None,
+    ctx: Annotated[Optional[Context], "MCP context for logging"] = None
 ) -> Dict[str, Any]:
     """
     Predict aircraft trajectory with weather impact, ETAs, and conflict detection.
-
-    Calculates predicted flight path using great circle routes, wind correction,
-    climb/descent profiles, and turn physics. Identifies potential conflicts with
-    traffic, airspace restrictions, and terrain. Provides waypoint ETAs with
-    accuracy ratings based on forecast confidence.
-
+    
     Args:
-        current_position: {'lat': float, 'lon': float, 'altitude': float}
-        velocity: {'groundspeed': float, 'vertical_rate': float}
-        heading: True heading in degrees
-        weather_conditions: Wind speed, direction, temperature
-        flight_plan: List of waypoints [{'lat': float, 'lon': float}, ...]
-
-    Returns:
-        Trajectory prediction with waypoints and timing
+        current_position: {'lat', 'lon', 'altitude'}
+        velocity: {'groundspeed', 'vertical_rate'}
+        heading: Heading (deg)
+        weather_conditions: Optional weather
+        flight_plan: Optional waypoints
+        ctx: FastMCP context
 
     Tags: aerospace, prediction, navigation, trajectory
     Version: 1.0.0
     Category: Navigation Systems
     """
+    if ctx:
+        await ctx.info(f"Predicting trajectory for aircraft at heading {heading}")
     import math
     
     groundspeed = velocity.get('groundspeed', 450)  # knots
@@ -304,28 +307,24 @@ async def predict_trajectory(
 
 
 async def get_aircraft_status(
-    flight_id: str,
-    systems_data: Dict[str, Any]
+    flight_id: Annotated[str, "The unique icao24 address of the aircraft"],
+    systems_data: Annotated[Dict[str, Any], "Dictionary containing various system readings"],
+    ctx: Annotated[Optional[Context], "MCP context for logging and progress"] = None
 ) -> Dict[str, Any]:
     """
-    Comprehensive multi-system health check with integrated diagnostics.
-
-    Aggregates telemetry from fuel, pressure, electrical, hydraulic, and flight
-    control systems. Correlates data across subsystems to identify root causes,
-    cascade failures, and environmental factors. Provides severity-rated alerts
-    (CRITICAL/URGENT/ADVISORY) with recommended corrective actions.
-
+    Performs comprehensive diagnostic health check on aircraft systems.
+    
     Args:
-        flight_id: Unique flight identifier
-        systems_data: Dictionary containing various system readings
-
-    Returns:
-        Overall status with system health indicators
+        flight_id: ICAO24 address
+        systems_data: Dictionary with system readings
+        ctx: FastMCP context
 
     Tags: aerospace, monitoring, diagnostics, status
     Version: 1.0.0
     Category: Diagnostics
     """
+    if ctx:
+        await ctx.info(f"Running diagnostics for {flight_id}")
     systems_health = {}
     overall_status = "NORMAL"
     alerts = []
