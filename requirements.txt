@@ -6,7 +6,7 @@ python-dotenv>=1.0.0,<2.0.0
 httpx==0.28.1
 
 # FastMCP for AI Agent Integration (pinned to v2.x for stability)
-fastmcp==3.0.0b1
+fastmcp==3.0.0b2
 mcp>=1.12.0,<2.0.0
 
 # Additional dependencies for AI agent ecosystem
